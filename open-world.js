@@ -194,7 +194,7 @@ function reset(d = {}) {
   const place = (i, r0, r1) => { for (let k = 0; k < 60; k++) { const s = spot(i, r0 + rnd() * (r1 - r0), (rnd() - .5) * 120); if (zoneAt(s.x, s.z) == i && !taken(s.x, s.z, 1.5)) return s; } return spot(i, 90, 0); };
   for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) { const s = place(i, 60, 200); addPest(i, s.x, s.z); }
   stars = []; for (let i = 0; i < 6; i++) for (let k = 0; k < 16; k++) { const s = k < 6 ? spot(i, 42 + k * 9, 0) : place(i, 45, 205); stars.push({ x: s.x, y: s.y + 1.2, z: s.z }); }
-  golds.forEach(o => { o.got = !!d.got && d.got.includes(o.i); o.g.visible = !o.got; }); giants.forEach(m => { Object.assign(m, { x: m.home.x, z: m.home.z, dizzy: 0, spit: 3, left: 6, gone: false }); m.L.forEach(l => l.visible = true); });
+  golds.forEach(o => { o.got = !!d.got && d.got.includes(o.i); o.g.visible = !o.got; }); giants.forEach(m => { Object.assign(m, { x: m.home.x, z: m.home.z, dizzy: 0, spit: 3, left: 6, gone: false, back: 0 }); m.L.forEach(l => l.visible = true); });
 }
 /* ---------- moves ---------- */
 const here = () => places[me.zone] || {}, grav = () => here().low ? 15 : 36;
@@ -203,15 +203,22 @@ function slam() { if (G.mode != 'play' || !H.air || H.slam || powered(0) || G.ou
 function squish(p) { p.flat = .8; p.fly = undefined; G.squished++; G.stars += 3; beep(240, .18, 'square', .08, 70); beep(700, .15, 'triangle', .08, 1300); puff(p.x, p.y + 1, p.z, 14, ['#fff', '#ffd23f', '#f1e6c8'], 6); }
 const ring = r => { wave = .4; waveR = r; waveMesh.position.set(H.x, land(H.x, H.z) + .3, H.z); };
 const daze = (m, s) => { if (m.dizzy <= 0) { chord(500, 400, 300); puff(m.x, m.g.position.y + 9, m.z, 16, ['#ffd23f', '#fff'], 6); } m.dizzy = Math.max(m.dizzy, s); };
+const REACH = [14, 7, 6, 10, 8];             // how close a giant must be to each runner's power (fox, penguin, robot, dino, turtle)
+const powerHits = (o, giant) => G.pow > 0 && (near(o, H) < REACH[G.hero] - (giant ? 0 : 2) || powered(2) && inBeam(o, giant ? 4.5 : 2.5));
+function beatGiant(m) {                      // powers beat giants. They come back after a while. Planets go one at a time instead
+  if (m.gone) return; if (places[m.i].one) return daze(m, 4);
+  m.gone = true; m.back = 25; G.squished++; G.stars += 10; shake = .4; for (const y of [2, 5, 8]) puff(m.x, land(m.x, m.z) + y, m.z, 16, ['#ffd23f', '#fff', places[m.i].map, '#f0433a'], 10); beep(300, .5, 'sawtooth', .1, 45); chord(523, 784, 1047); banner(`Boom! You beat ${places[m.i].who.replace('The ', 'the ')}!`, 2000);
+}
 function popPlanet(m) {                      // on the Moon each power knocks out just ONE planet
   const l = m.L[--m.left]; l.visible = false; puff(m.x + l.position.x, m.g.position.y + l.position.y, m.z + l.position.z, 34, ['#ffd23f', '#fff', '#e9a06a'], 10); G.stars += 5; shake = .3; beep(300, .4, 'sawtooth', .1, 50); chord(660, 880);
   if (m.left) banner(m.left == 1 ? 'Boom! Only the biggest planet is left!' : `Boom! ${m.left} planets left!`, 1800); else { m.gone = true; G.stars += 20; for (const p of alive()) team()[p.n].hearts = HEARTS; banner('You beat all the planets! 20 extra stars!', 3200); }
 }
 function power() {
   if (G.mode != 'play' || ended || G.out || G.pow > 0 || G.charge < 1) return; const k = G.hero, gang = giants.find(m => places[m.i].one); G.pow = HEROES[k].secs + (k == 2 ? .6 : 1); G.charge = 0; H.slam = false; puff(H.x, H.y + 1, H.z, 16, ['#ffd23f', '#fff', HEROES[k].body], 7);
-  for (const p of pests) if (p.army && !p.flat && near(p, H) < 32) squish(p);   // any power beats an army
+  for (const p of pests) if (!p.flat && near(p, H) < (p.army ? 32 : 22)) squish(p);   // any power beats everything close to you
+  for (const m of giants) if (near(m, H) < (k == 4 ? 34 : 22)) beatGiant(m);
   if (here().one && !gang.gone && near(gang, H) < 60) popPlanet(gang);
-  if (k == 4) { banner('ROAR!', 1000); ring(26); shake = .5; beep(170, .8, 'sawtooth', .12, 55); beep(120, .8, 'square', .07, 45); for (const p of pests) if (!p.flat && near(p, H) < 26) squish(p); for (const m of giants) if (near(m, H) < 34) daze(m, 5); }
+  if (k == 4) { banner('ROAR!', 1000); ring(26); shake = .5; beep(170, .8, 'sawtooth', .12, 55); beep(120, .8, 'square', .07, 45); for (const p of pests) if (!p.flat && near(p, H) < 26) squish(p); }
   else if (k == 2) beep(1500, .9, 'sawtooth', .06, 300); else if (k == 3) { beep(90, .5, 'square', .09, 260); shake = .3; } else chord(523, 784, 1047);
 }
 function hurt(x, z, by) {
@@ -254,13 +261,13 @@ function step(dt) {
   eachP(() => walk(dt));
   for (const p of players) { const q = team()[p.n], pal = alive()[0]; if (q.out && pal) { p.H.x = pal.H.x + 2.6; p.H.z = pal.H.z; p.H.y = pal.H.y + 4 + Math.sin(t * 2.5) * .4; p.V.yaw = pal.V.yaw; } else if (p.wasOut) { p.wasOut = false; Object.assign(p.H, { air: true, vx: 0, vy: 0, vz: 0, jumps: 1, slam: false }); } }
   for (const m of giants) {                  // giants hunt the closest player in their place
-    if (m.gone) continue; m.dizzy -= dt; m.spit -= dt; const c = closest(m); use(c.n); const d = near(m, H), hunt = me.zone == m.i && d < 75 && !ended && !leave && G.safe < 1.2, tx = hunt ? H.x : m.home.x, tz = hunt ? H.z : m.home.z, q = Math.hypot(tx - m.x, tz - m.z); m.go = m.dizzy <= 0 && q > 2;
+    if (m.gone) { m.back -= dt; if (!places[m.i].one && m.back <= 0 && players.every(p => near(m.home, p.H) > 50)) Object.assign(m, { gone: false, x: m.home.x, z: m.home.z, dizzy: 0, spit: 3 }); continue; } m.dizzy -= dt; m.spit -= dt; const c = closest(m); use(c.n); const d = near(m, H), hunt = me.zone == m.i && d < 75 && !ended && !leave && G.safe < 1.2, tx = hunt ? H.x : m.home.x, tz = hunt ? H.z : m.home.z, q = Math.hypot(tx - m.x, tz - m.z); m.go = m.dizzy <= 0 && q > 2;
     if (m.go) { m.a = turn(m.a, Math.atan2(tx - m.x, tz - m.z), Math.min(1, dt * 4)); const v = GIANT_SPEED * (hunt ? 1 : .6); m.x += Math.sin(m.a) * v * dt; m.z += Math.cos(m.a) * v * dt; push(m, 3, true); }
     if (hunt && m.dizzy <= 0 && m.spit <= 0 && d > 11 && !pests.some(p => p.army && p.i == m.i)) {   // an army jumps out and runs after you, faster than you
       m.spit = 11; const n = G.gold > 2 || W.n ? 3 : 2, a = Math.atan2(H.x - m.x, H.z - m.z); for (let i = 0; i < n; i++) { const w = (i - (n - 1) / 2) * 2.4, p = addPest(m.i, m.x + Math.sin(a) * 7 + Math.cos(a) * w, m.z + Math.cos(a) * 7 - Math.sin(a) * w, { x: m.x, y: land(m.x, m.z) + 6, z: m.z }); Object.assign(p, { army: true, life: 8, a }); }
       beep(130, .35, 'sawtooth', .07, 420); banner('An army is behind you! Use your power!', 1800);
     }
-    eachP(() => { const d = near(m, H); if (d < 4.8 && H.y < land(m.x, m.z) + 8) { if (tough()) daze(m, 4); else if (m.dizzy <= 0 && G.safe <= 0) { hurt(m.x, m.z, places[m.i].who); m.dizzy = 2; } } if (powered(2) && inBeam(m, 4)) daze(m, 5); });
+    eachP(() => { if (m.gone) return; const d = near(m, H); if (powerHits(m, true)) beatGiant(m); if (!m.gone && d < 4.8 && H.y < land(m.x, m.z) + 8) { if (tough()) beatGiant(m); else if (m.dizzy <= 0 && G.safe <= 0) { hurt(m.x, m.z, places[m.i].who); m.dizzy = 2; } } });
   }
   for (const p of pests) {                   // little monsters
     if (p.flat) { p.flat -= dt; if (p.flat <= 0) p.gone = true; continue; } if (p.gone) continue;
@@ -271,7 +278,7 @@ function step(dt) {
     const v = p.army ? ARMY_SPEED : hunt ? 6 : 2; p.x += Math.sin(p.a) * v * dt; p.z += Math.cos(p.a) * v * dt; p.y = land(p.x, p.z); push(p, .7);
     eachP(() => {
       if (p.flat || p.gone) return; const d = near(p, H);
-      if (powered(2) && inBeam(p, 1.6) || powered(0) && d < 5) return squish(p);
+      if (powerHits(p)) return squish(p);
       if (d >= (powered(3) ? 4 : tough() ? 2 : 1.35) || H.y >= p.y + (powered(3) ? 6 : 2.1)) return;
       if (tough()) squish(p); else if (H.air && H.vy < 0 && H.y > p.y + .7 && !places[p.i].spiky) { if (!p.army) squish(p); else beep(300, .15, 'square', .05, 600); H.vy = 12; H.jumps = 1; H.slam = false; } else { if (places[p.i].spiky && H.air && G.safe <= 0) banner(`Ouch! ${places[p.i].ouch || 'Spikes!'} Use your power!`, 1500); hurt(p.x, p.z, places[p.i].who); }
     });
