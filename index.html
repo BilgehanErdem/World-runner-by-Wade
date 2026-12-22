@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>World Runner</title>
-<meta name="claude:search" content="World Runner is a colourful side-scrolling endless runner game for kids. You pick a fox, penguin, robot, dino or turtle, each with its own special power, alone or with a friend in a 2 player game on one screen, then escape a giant pyramid that chases you and spits out mummies. Every place has its own giant monster, such as a living Eiffel Tower, a yeti and a gang of planets. Jump, duck and slam mummies flat through the desert, Paris, the jungle, Japan, the Arctic and the Moon while grabbing stars and collecting passport stamps. There is also a 3D third-person Open World mode, with an island to explore, gold stars to find, a map and a split screen for two players. Cartoon platform game in the style of a jumping dino runner.">
+<meta name="claude:search" content="World Runner is a colourful side-scrolling endless runner game for kids. You pick a fox, penguin, robot, dino or turtle, each with its own special power, alone or with a friend in a 2 player game on one screen, then escape a giant pyramid that chases you and spits out mummies. Every place has its own giant monster, such as a living Eiffel Tower, a yeti and a gang of planets. Jump, duck and slam mummies flat through the desert, Paris, the jungle, Japan, the Arctic and the Moon while grabbing stars and collecting passport stamps. There is also a 3D third-person Open World mode, with two islands to explore, gold stars to find, a second world to unlock with a volcano, candy, sharks, a T. rex, pumpkins and robots, a map and a split screen for two players. Cartoon platform game in the style of a jumping dino runner.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap">
 <style>
 :root{color-scheme:light;--ink:#2b1a4a;--sun:#ffd23f;--red:#f0433a;--paper:#fff8e6}
@@ -23,7 +23,7 @@ button:focus-visible{outline:4px solid #fff;outline-offset:3px}
 #pause{margin-left:auto}
 #banner{position:fixed;left:0;right:0;top:17%;text-align:center;font:400 clamp(28px,6vw,52px)/1.05 "Lilita One",sans-serif;color:#fff;-webkit-text-stroke:8px var(--ink);paint-order:stroke fill;pointer-events:none;opacity:0;transform:scale(.7);transition:.25s;padding:0 12px}
 #banner.on{opacity:1;transform:none}
-@media(min-width:700px){#banner{padding:0 170px}}
+@media(min-width:700px){#banner{padding:0 170px}}#banner{text-wrap:balance}
 #hud i{display:flex;gap:2px;margin-right:12px}#hud i svg{margin:0}
 #hud .p2{display:none}.two #hud .p2{display:flex;box-shadow:0 0 0 3px #5b9bff}.two #hud .p1{box-shadow:0 0 0 3px #ff5a52}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}.row button{border-radius:22px;background:#ffe9b0;font:400 19px "Lilita One",sans-serif;padding:0 8px}.row button[aria-pressed=true]{background:var(--ink);color:#fff}#pick1[aria-pressed=true]{background:#c22a22}#pick2[aria-pressed=true]{background:#2458c4}
@@ -59,6 +59,8 @@ body.open #duck{left:auto;right:140px;bottom:108px;width:92px}
 .stamps div{font-size:13px;line-height:1.2}
 .stamps canvas{width:100%;aspect-ratio:1;display:block;border-radius:10px}
 .stamps .no canvas{filter:grayscale(1);opacity:.3}
+.w2 #over .stamps{display:none}
+#aim{display:none;position:fixed;left:50%;top:42%;width:12px;height:12px;margin:-6px;border-radius:50%;background:#fff;border:3px solid var(--ink);pointer-events:none}.locked:not(.two) #aim{display:block}.locked,.locked *{cursor:none!important}
 #how,#how2{font-size:15px;line-height:1.25;margin:10px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;text-align:left}#how b,#how2 b{display:block;font:400 17px "Lilita One",sans-serif;color:#c22a22}
 #overP{white-space:pre-line}
 .big{font:400 24px "Lilita One",sans-serif}
@@ -71,6 +73,7 @@ body.open #duck{left:auto;right:140px;bottom:108px;width:92px}
 <canvas id="game" aria-label="World Runner game"></canvas>
 <canvas id="world" aria-label="World Runner open world in 3D" hidden></canvas>
 <div id="split" hidden></div>
+<div id="aim"></div>
 <div id="hud" hidden>
   <span class="p1"><i id="hearts" role="img"></i><svg viewBox="-12 -12 24 24"><path fill="#ffd23f" d="M0-11 3.2-3.6 11-3 5 2.3 6.9 10 0 6-6.9 10-5 2.3-11-3-3.2-3.6Z"/></svg><b id="stars">0</b></span>
   <span class="p2"><i id="hearts2" role="img"></i><svg viewBox="-12 -12 24 24"><path fill="#ffd23f" d="M0-11 3.2-3.6 11-3 5 2.3 6.9 10 0 6-6.9 10-5 2.3-11-3-3.2-3.6Z"/></svg><b id="stars2">0</b></span>
@@ -78,8 +81,8 @@ body.open #duck{left:auto;right:140px;bottom:108px;width:92px}
   <button id="pause"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg>Pause</button>
 </div>
 <canvas id="map" width="150" height="150" aria-label="Map of the island" hidden></canvas>
-<div id="hint" hidden><span><b>Run</b> W A S D or arrows</span><span><b>Look</b> drag the mouse</span><span><b>Jump</b> Space</span><span><b>Slam</b> C in the air</span><span><b>Power</b> X</span></div>
-<div id="hint2" hidden><span><b>1</b> W A S D run, Space jump, X power</span><span><b>2</b> Arrows run, Enter jump, Right Shift power</span></div>
+<div id="hint" hidden><span><b>Run</b> W A S D or arrows</span><span><b>Jump</b> Space</span><span><b>Power</b> F</span><span><b>Slam</b> C in the air</span><span><b>Lock mouse</b> Shift</span><span><b>Look</b> move or drag the mouse</span></div>
+<div id="hint2" hidden><span><b>1</b> W A S D run, Space jump, F power, left Shift locks mouse</span><span><b>2</b> Arrows run, Enter jump, Right Shift power</span></div>
 <div id="stick" hidden><i id="knob"></i></div>
 <button id="jumpB" hidden>Jump</button>
 <div id="banner" role="status"></div>
@@ -94,10 +97,10 @@ body.open #duck{left:auto;right:140px;bottom:108px;width:92px}
     <div id="heroes"></div>
     <p id="ability"></p>
     <div class="stamps"></div>
-    <p id="how"><span><b>Jump</b> Space or tap. Twice for a big jump!</span><span><b>Duck</b> Down arrow or Duck button</span><span><b>Slam</b> Jump, then duck in the air</span><span><b>Power</b> X key or red button. Beats armies!</span></p>
+    <p id="how"><span><b>Jump</b> Space or tap. Twice for a big jump!</span><span><b>Duck</b> Down arrow or Duck button</span><span><b>Slam</b> Jump, then duck in the air</span><span><b>Power</b> F key or red button. Beats armies!</span></p>
     <p id="how2" hidden><span><b>Player 1</b> W jump, S duck, D power</span><span><b>Player 2</b> Up jump, Down duck, Right power</span><span><b>Tablet</b> Player 1 taps the left side, Player 2 the right. Swipe down to duck.</span><span><b>Who wins?</b> The player with the most stars!</span></p>
   </div>
-  <div id="modes"><button class="go" id="openB">3D Open World<small id="openT">Run anywhere!</small></button><button class="go" id="play">Race<small>The first game</small></button></div>
+  <div id="modes"><button class="go" id="openB">3D Open World<small id="openT">Run anywhere!</small></button><button class="go" id="openB2" hidden>World 2<small id="openT2">New places!</small></button><button class="go" id="play">Race<small>The first game</small></button></div>
 </main>
 <section id="paused" class="panel" hidden>
   <div class="card"><h2>Paused</h2><p>Take a rest. Your runner will wait.</p><button class="go" id="resume">Keep going</button>
@@ -627,17 +630,17 @@ async function openWorld(d) {
   try {
     if (!O) {
       if (!window.THREE) await fetchScript('https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js').catch(() => fetchScript('https://unpkg.com/three@0.128.0/build/three.min.js'));
-      if (!window.makeOpenWorld) await fetchScript('open-world.js'); try { await document.fonts.load('400 40px "Lilita One"'); } catch {}
-      O = makeOpenWorld({ G, WORLDS, GANG, HEROES, save, beep, chord, banner, show, hud, stampFor, over, gotStar, newTeam, setMe: n => { me = team[n]; }, team: () => team }); window.worldRunner.O = O;
+      if (!window.makeWorld2) await fetchScript('world-2.js'); if (!window.makeOpenWorld) await fetchScript('open-world.js'); try { await document.fonts.load('400 40px "Lilita One"'); } catch {}
+      O = makeOpenWorld({ G, WORLDS, GANG, HEROES, save, beep, chord, banner, show, hud, stampFor, over, gotStar, newTeam, keep, pause: () => pause(), setMe: n => { me = team[n]; }, team: () => team }); window.worldRunner.O = O;
     }
     solo = matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; O.start(d); if (solo && save.two) banner('2 players in 3D needs a keyboard. Player 1, go!', 3500); $('openT').textContent = 'Run anywhere!';
   } catch (e) { console.warn(e); G.open = false; solo = false; show('menu'); $('openT').textContent = 'Could not load. Try again!'; }
   $('openB').disabled = false;
 }
-function over(title, text, best) { keep(); show('over'); stamps(); $('overT').textContent = title; $('overP').textContent = text; $('overB').textContent = best; chord(523, 440, 392, 523); overAt = performance.now(); }
-const goHome = () => { O?.stop(); G.open = solo = false; reset(); resize(); stamps(); tell(); show('menu'); }, again = () => G.open ? O.start() : start();
+function over(title, text, best) { keep(); show('over'); document.body.classList.toggle('w2', G.land == 1); stamps(); $('overT').textContent = title; $('overP').textContent = text; $('overB').textContent = best; chord(523, 440, 392, 523); overAt = performance.now(); }
+const goHome = () => { O?.stop(); G.open = solo = false; reset(); resize(); stamps(); tell(); show('menu'); }, again = () => G.open ? O.start({ world: O.next }) : start();
 function finish() {
-  const m = Math.floor(G.px / 40), rec = m > save.best; if (rec) save.best = m; keep(); show('over'); stamps();
+  document.body.classList.remove('w2'); const m = Math.floor(G.px / 40), rec = m > save.best; if (rec) save.best = m; keep(); show('over'); stamps();
   $('overT').textContent = onMoon() && !G.planets ? 'Oops! Too many bumps!' : GANG[G.mon].who + ' got you!'; $('overP').textContent = `You ran ${m} metres, got ${G.stars} ${G.stars == 1 ? 'star' : 'stars'} and squished ${G.squished} ${G.squished == 1 ? 'monster' : 'monsters'}!`;
   if (two()) {                               // most stars wins
     const [A, B] = team, say = q => `Player ${q.n + 1}: ${q.stars} ${q.stars == 1 ? 'star' : 'stars'}, ${q.squished} squished`;
@@ -649,6 +652,7 @@ const pause = () => { if (G.mode == 'play') { show('pause'); } }, resume = () =>
 let picking = 0;                             // which player is choosing a runner
 const picked = () => picking ? save.hero2 : save.hero;
 const tell = () => {
+  $('openB2').hidden = !save.world2;          // you unlock World 2 by finishing World 1
   const h = HEROES[picked()]; $('ability').textContent = h.pow + ': ' + h.info; [...$('heroes').children].forEach((e, j) => e.setAttribute('aria-pressed', j == picked()));
   $('one').setAttribute('aria-pressed', !save.two); $('duo').setAttribute('aria-pressed', !!save.two); $('turns').hidden = !save.two; $('how').hidden = save.two; $('how2').hidden = !save.two;
   ['pick1', 'pick2'].forEach((id, i) => { $(id).textContent = `Player ${i + 1}: ${HEROES[i ? save.hero2 : save.hero].name}`; $(id).setAttribute('aria-pressed', picking == i); });
@@ -663,7 +667,7 @@ HEROES.forEach((h, i) => {
 });
 const soundText = () => $('sound').textContent = 'Sound: ' + (save.sound ? 'on' : 'off');
 const flipSound = () => { save.sound = !save.sound; keep(); soundText(); wakeSound(); beep(660); };
-$('play').addEventListener('click', start); $('again').addEventListener('click', again); $('home').addEventListener('click', goHome); $('quit').addEventListener('click', goHome); $('openB').addEventListener('click', () => openWorld());
+$('play').addEventListener('click', start); $('again').addEventListener('click', again); $('home').addEventListener('click', goHome); $('quit').addEventListener('click', goHome); $('openB').addEventListener('click', () => openWorld()); $('openB2').addEventListener('click', () => openWorld({ world: 1 }));
 $('pause').addEventListener('click', pause); $('resume').addEventListener('click', resume); $('sound').addEventListener('click', flipSound);
 
 /* ---------- controls ---------- */
@@ -674,7 +678,7 @@ addEventListener('keydown', e => {
     const n = k.startsWith('arrow') ? 1 : 0; if (n || k == ' ') e.preventDefault(); if (e.repeat) return;
     if (up) as(n, jump); if (dn) as(n, () => { G.keyDuck = true; }); if (k == 'd' || k == 'arrowright') as(n, power); if (k == 'p' || k == 'escape') pause();
   }
-  else if (G.mode == 'play') { if (up || dn) e.preventDefault(); if (up && !e.repeat) jump(); if (dn && !e.repeat) G.keyDuck = true; if ((k == 'x' || k == 'shift' || k == 'arrowright') && !e.repeat) power(); if (k == 'p' || k == 'escape') pause(); }
+  else if (G.mode == 'play') { if (up || dn) e.preventDefault(); if (up && !e.repeat) jump(); if (dn && !e.repeat) G.keyDuck = true; if ((k == 'f' || k == 'x' || k == 'shift' || k == 'arrowright') && !e.repeat) power(); if (k == 'p' || k == 'escape') pause(); }
   else if (e.target.tagName != 'BUTTON' && (k == ' ' || k == 'enter') && !e.repeat) { e.preventDefault(); if (G.mode == 'pause') resume(); else if (G.mode == 'menu' || G.mode == 'over' && performance.now() - overAt > 700) again(); }
 });
 addEventListener('keyup', e => { const k = e.key.toLowerCase(); if (k == 'arrowdown' || k == 's') as(k == 's' ? 0 : 1, () => { G.keyDuck = false; }); });

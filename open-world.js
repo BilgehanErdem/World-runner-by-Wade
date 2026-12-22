@@ -1,7 +1,7 @@
 /* World Runner: the 3D Open World. Loaded by index.html when you press "Open World".
    x and z are the ground, y is up. Every model looks toward +z. */
 window.makeOpenWorld = R => {
-const T = THREE, { G, WORLDS, GANG, HEROES, save, beep, chord, banner, show, hud, stampFor, over, gotStar, newTeam, setMe, team } = R;
+const T = THREE, { G, WORLDS, GANG, HEROES, save, beep, chord, banner, show, hud, stampFor, over, gotStar, newTeam, setMe, team, keep, pause } = R;
 /* ---------- EASY THINGS TO CHANGE ---------- */
 const RUN = 14, JUMP = 14, GIANT_SPEED = 9.5, ARMY_SPEED = 16.5, RECHARGE = 8, MOON_RECHARGE = 3, HEARTS = 3, SIZE = 240;
 
@@ -28,34 +28,37 @@ const beam = (p, c, a, b, r) => { const A = new T.Vector3(...a), B = new T.Vecto
 const angleOf = i => i * TAU / 6;                      // each place is one slice of the island
 const zoneAt = (x, z) => Math.hypot(x, z) < 30 ? -1 : ((Math.round(Math.atan2(x, z) / (TAU / 6)) % 6) + 6) % 6;
 const land = (x, z) => { const r = Math.hypot(x, z), hill = (Math.sin(x * .045) * Math.cos(z * .05) + Math.sin(x * .021 + 2) * Math.sin(z * .027)) * 1.7 * clamp((r - 26) / 40, 0, 1); return hill - Math.pow(clamp((r - SIZE + 18) / 26, 0, 1), 2) * 9; };
-{
-  const g = new T.PlaneGeometry(620, 620, 170, 170); g.rotateX(-PI / 2); const p = g.attributes.position, c = new Float32Array(p.count * 3), grounds = WORLDS.map(w => col(w.ground[0]));
-  grounds[1] = col('#a9cf6b'); grounds[2] = col('#4fa648'); const grass = col('#8fcf5a'), path = col('#e8d3a4'), beach = col('#f6dfa0');
+/* There are two worlds (islands). Each one keeps its own places, giants, trees, portals and gold stars. */
+let W, root, places, solids, portals, giants = [], golds = [];
+const glow = c => new T.MeshBasicMaterial({ color: col(c) }), tint = new T.MeshLambertMaterial();   // tint: for copies that each have their own colour
+function ground(grassColor, seaColor) {
+  const g = new T.PlaneGeometry(620, 620, 170, 170); g.rotateX(-PI / 2); const p = g.attributes.position, c = new Float32Array(p.count * 3), grounds = places.map(w => col(w.floor)), paths = places.map(w => col(w.path || '#e8d3a4')), grass = col(grassColor), path = col('#e8d3a4'), beach = col('#f6dfa0');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z), q = zoneAt(x + Math.sin(z * .2) * 3, z + Math.sin(x * .2) * 3); p.setY(i, land(x, z));
-    const a = angleOf(Math.max(0, q)), side = Math.abs(x * Math.cos(a) - z * Math.sin(a)), k = q < 0 ? (r < 11 ? path : grass) : (r > SIZE - 14 && q < 4) ? beach : side < 4 && r < 140 && q < 5 ? path : grounds[q], n = .95 + rnd() * .08;
+    const a = angleOf(Math.max(0, q)), side = Math.abs(x * Math.cos(a) - z * Math.sin(a)), w = places[Math.max(0, q)], k = q < 0 ? (r < 11 ? path : grass) : (r > SIZE - 14 && w.beach !== 0) ? beach : side < 4 && r < 140 && w.path !== 0 ? paths[q] : grounds[q], n = .95 + rnd() * .08;
     c[i * 3] = k.r * n; c[i * 3 + 1] = k.g * n; c[i * 3 + 2] = k.b * n;
   }
   g.setAttribute('color', new T.BufferAttribute(c, 3)); g.computeVertexNormals();
-  scene.add(new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true })));
-  const sea = add(scene, new T.CircleGeometry(900, 40), '#2f9be0', 0, -3.2, 0, 1, 1, 1, -PI / 2); sea.material = new T.MeshLambertMaterial({ color: col('#2f9be0') });
+  root.add(new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true })));
+  add(root, new T.CircleGeometry(900, 40), seaColor, 0, -3.2, 0, 1, 1, 1, -PI / 2);
 }
-const solids = [];                                     // round things you cannot walk through
 const spot = (i, r, side) => { const a = angleOf(i), x = Math.sin(a) * r + Math.cos(a) * side, z = Math.cos(a) * r - Math.sin(a) * side; return { x, z, y: land(x, z), a }; };
-const landmark = (i, r, side, size, h, make, face = PI) => { const s = spot(i, r, side), g = group(scene, s.x, s.y - .3, s.z); g.rotation.y = s.a + face; make(g); if (size) solids.push({ x: s.x, z: s.z, r: size, h: s.y + h }); return g; };
+const landmark = (i, r, side, size, h, make, face = PI) => { const s = spot(i, r, side), g = group(root, s.x, s.y - .3, s.z); g.rotation.y = s.a + face; make(g); if (size) solids.push({ x: s.x, z: s.z, r: size, h: s.y + h }); return g; };
 const taken = (x, z, gap) => solids.some(s => Math.hypot(s.x - x, s.z - z) < s.r + gap);
 // Portals: two in every place. LINKS says which places are joined: [place, place, which side of the path]
-const LINKS = [[0, 3, -40], [1, 4, -40], [2, 5, -40], [0, 2, 40], [1, 5, 40], [3, 4, 40]], portals = [];
-for (const [a, b, side] of LINKS) { const p = [[a, b], [b, a]].map(([i, to]) => { const s = spot(i, 92, side), e = spot(i, 175, 0), h = Math.atan2(e.x - s.x, e.z - s.z), out = { x: s.x + Math.sin(h) * 11, z: s.z + Math.cos(h) * 11, a: h }; solids.push({ x: s.x, z: s.z, r: 6, h: -99 }, { x: out.x, z: out.z, r: 2.9, h: -99 }); return { ...s, i, to, out }; }); p[0].pair = p[1]; p[1].pair = p[0]; portals.push(...p); }   // h: -99 keeps trees and giants off, but you can walk in
+const LINKS = [[0, 3, -40], [1, 4, -40], [2, 5, -40], [0, 2, 40], [1, 5, 40], [3, 4, 40]];
+function makePortals() { for (const [a, b, side] of LINKS) { const p = [[a, b], [b, a]].map(([i, to]) => { const s = spot(i, 92, side), e = spot(i, 175, 0), h = Math.atan2(e.x - s.x, e.z - s.z), out = { x: s.x + Math.sin(h) * 11, z: s.z + Math.cos(h) * 11, a: h }; solids.push({ x: s.x, z: s.z, r: 6, h: -99 }, { x: out.x, z: out.z, r: 2.9, h: -99 }); return { ...s, i, to, out }; }); p[0].pair = p[1]; p[1].pair = p[0]; portals.push(...p); } }   // h: -99 keeps trees and giants off, but you can walk in
 function scatter(i, n, size, h, parts, scale = [.8, 1.3]) {  // plant many copies of one thing quickly
   const pts = []; for (let k = 0; k < n * 12 && pts.length < n; k++) { const s = spot(i, 44 + rnd() * (SIZE - 74), (rnd() - .5) * 210); if (zoneAt(s.x, s.z) != i || Math.hypot(s.x, s.z) > SIZE - 22 || taken(s.x, s.z, 3.5)) continue; const a = angleOf(i); if (Math.abs(s.x * Math.cos(a) - s.z * Math.sin(a)) < 7) continue; const q = scale[0] + rnd() * (scale[1] - scale[0]); solids.push({ x: s.x, z: s.z, r: size * q, h: s.y + h * q }); pts.push([s, q, rnd() * TAU]); }
   const M = new T.Matrix4(), L = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), V = new T.Vector3(), S = new T.Vector3();
-  for (const [geo, c, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0] of parts) { const colors = Array.isArray(c), im = new T.InstancedMesh(geo, c.isMaterial ? c : mat(colors ? '#ffffff' : c, 1), pts.length); im.frustumCulled = false;
-    pts.forEach(([s, q, a], j) => { M.compose(V.set(s.x, s.y - .2, s.z), Q.setFromEuler(E.set(0, a, 0)), S.set(q, q, q)); L.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S.set(sx, sy, sz)); im.setMatrixAt(j, M.multiply(L)); if (colors) im.setColorAt(j, col(c[j % c.length])); }); scene.add(im); }
+  for (const [geo, c, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0] of parts) { const colors = Array.isArray(c), im = new T.InstancedMesh(geo, c.isMaterial ? c : colors ? tint : mat(c, 1), pts.length); im.frustumCulled = false;
+    pts.forEach(([s, q, a], j) => { M.compose(V.set(s.x, s.y - .2, s.z), Q.setFromEuler(E.set(0, a, 0)), S.set(q, q, q)); L.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S.set(sx, sy, sz)); im.setMatrixAt(j, M.multiply(L)); if (colors) im.setColorAt(j, col(c[j % c.length])); }); root.add(im); }
 }
 const tower = (g, k) => { const c = '#7a4a3a', d = '#5d3530', L = [[9, 0], [4.8, 14], [2.2, 26], [.5, 46]]; for (let i = 0; i < 3; i++) for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const [w, y] = L[i], [v, u] = L[i + 1]; beam(g, c, [a * w * k, y * k, b * w * k], [a * v * k, u * k, b * v * k], (2.2 - i * .6) * k); const [p, q] = a == b ? [a, -b] : [-a, b]; beam(g, '#c98b63', [a * w * k, y * k, b * w * k], [p * v * k, u * k, q * v * k], .45 * k); } add(g, BOX, d, 0, 14 * k, 0, 13 * k, 1.4 * k, 13 * k); add(g, BOX, d, 0, 26 * k, 0, 7 * k, 1.2 * k, 7 * k); add(g, BOX, d, 0, 46 * k, 0, 2.6 * k, 1.4 * k, 2.6 * k); add(g, CYL, d, 0, 50 * k, 0, .25 * k, 8 * k, .25 * k); };
 const torii = g => { for (const x of [-5, 5]) add(g, CYL, '#e23b30', x, 5, 0, .7, 11, .7); add(g, BOX, '#e23b30', 0, 8.4, 0, 12, .9, .9); add(g, BOX, '#e23b30', 0, 10.8, 0, 15, 1.1, 1.3); add(g, BOX, INK, 0, 11.7, 0, 16.4, .7, 1.8); };
 
+/* ---------- World 1 ---------- */
+function build1() {
 // Desert
 landmark(0, 178, 0, 25, 34, g => { add(g, PYR, '#f0b04a', 0, 17, 0, 27, 34, 27, 0, 0, 0, 1); add(g, PYR, '#ffd23f', 0, 31.6, 0, 4.4, 5.5, 4.4, 0, 0, 0, 1); add(g, BOX, INK, 0, 3, 17.4, 5, 7, 3); });
 landmark(0, 150, 52, 13, 18, g => add(g, PYR, '#e2a040', 0, 9, 0, 14, 18, 14, 0, 0, 0, 1)); landmark(0, 160, -52, 11, 14, g => add(g, PYR, '#e8ac52', 0, 7, 0, 12, 14, 12, 0, 0, 0, 1));
@@ -85,18 +88,21 @@ landmark(5, 172, 0, 7, 40, g => { add(g, CYL, '#f7f4ff', 0, 17, 0, 5.4, 24, 5.4)
 landmark(5, 120, 44, 11, 11, g => { add(g, HALF, domeMat, 0, 0, 0, 11, 10, 11); add(g, CYL, '#8fcf5a', 0, .3, 0, 10.500, .6, 10.500); add(g, CONE, '#1f6b70', -3, 3.500, 0, 2.4, 6, 2.4); add(g, CYL, '#6b4326', 3, 2, 1, .4, 4, .4); add(g, ROCK, '#4fa44c', 3, 5, 1, 2); });
 scatter(5, 26, 1.9, 2.6, [[ROCK, '#8d80bf', 0, .8, 0, 2.2, 1.9, 1.9], [ROCK, '#a99dd6', 1.7, .4, 1, 1, .9, 1]], [.6, 1.5]);
 { const crater = new T.TorusGeometry(1, .22, 6, 22); crater.rotateX(PI / 2); scatter(5, 16, 0, 0, [[crater, '#e6e1f5', 0, .1, 0, 5, 2.4, 5], [CYL, '#8a7fb3', 0, .22, 0, 4.4, .1, 4.4]], [.5, 1.3]); }
-// Middle: a signpost and the start circle
-{ const g = group(scene, 0, 0, -6); add(g, CYL, '#8a5a34', 0, 3, 0, .35, 6.5, .35); WORLDS.forEach((w, i) => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.fillStyle = w.sky[0]; x.fillRect(0, 0, 256, 64); x.strokeStyle = INK; x.lineWidth = 9; x.lineJoin = 'round'; x.fillStyle = '#fff'; x.font = '400 40px "Lilita One",sans-serif'; x.textAlign = 'center'; x.strokeText(w.name.replace('The ', ''), 128, 46); x.fillText(w.name.replace('The ', ''), 128, 46); const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; const s = group(g, 0, 6 - i * .85, 0); s.rotation.y = angleOf(i) - PI / 2; const m = new T.MeshLambertMaterial({ map: t }); add(s, BOX, m, 1.7, 0, 0, 3.4, .75, .2); }); solids.push({ x: 0, z: -6, r: .6, h: 7 }); }
+}
 { const n = 500, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const t = rnd() * TAU, u = .08 + rnd() * .9; a.set([Math.cos(t) * Math.sqrt(1 - u * u) * 600, u * 600, Math.sin(t) * Math.sqrt(1 - u * u) * 600], i * 3); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(a, 3)); var night = new T.Points(g, new T.PointsMaterial({ color: '#fff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false })); scene.add(night); }
+function signpost() {
+// Middle: a signpost and the start circle
+{ const g = group(root, 0, 0, -6); add(g, CYL, '#8a5a34', 0, 3, 0, .35, 6.5, .35); places.forEach((w, i) => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.fillStyle = w.sky[0]; x.fillRect(0, 0, 256, 64); x.strokeStyle = INK; x.lineWidth = 9; x.lineJoin = 'round'; x.fillStyle = '#fff'; x.font = '400 40px "Lilita One",sans-serif'; x.textAlign = 'center'; x.strokeText(w.name.replace('The ', ''), 128, 46); x.fillText(w.name.replace('The ', ''), 128, 46); const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; const s = group(g, 0, 6 - i * .85, 0); s.rotation.y = angleOf(i) - PI / 2; const m = new T.MeshLambertMaterial({ map: t }); add(s, BOX, m, 1.7, 0, 0, 3.4, .75, .2); }); solids.push({ x: 0, z: -6, r: .6, h: 7 }); }
+}
 
 // The portals you can see: a ring, a swirl in the colour of the place it goes to, and a sign
-{
+function drawPortals() {
   const ring = new T.TorusGeometry(3.3, .42, 10, 36), disc = new T.CircleGeometry(3.2, 32);
   const paint = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')); const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; return t; };
-  const swirl = WORLDS.map((w, i) => paint(256, 256, x => { x.fillStyle = i == 5 ? '#3b2a78' : w.sky[0]; x.fillRect(0, 0, 256, 256); x.lineCap = 'round'; for (let k = 0; k < 5; k++) { x.strokeStyle = k % 2 ? w.ground[0] : '#fff'; x.beginPath(); for (let q = 0; q < 40; q++) { const a = k * TAU / 5 + q * .11, r = 6 + q * 3.2; x.lineWidth = 14; x.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); } x.stroke(); } }));
-  const signs = WORLDS.map(w => paint(256, 80, x => { x.font = '400 50px "Lilita One",sans-serif'; x.textAlign = 'center'; x.lineJoin = 'round'; x.lineWidth = 14; x.strokeStyle = INK; x.fillStyle = '#ffd23f'; const n = w.name.replace('The ', ''); x.strokeText(n, 128, 57); x.fillText(n, 128, 57); }));
+  const swirl = places.map((w, i) => paint(256, 256, x => { x.fillStyle = w.dark == 1 ? '#3b2a78' : w.sky[0]; x.fillRect(0, 0, 256, 256); x.lineCap = 'round'; for (let k = 0; k < 5; k++) { x.strokeStyle = k % 2 ? w.ground[0] : '#fff'; x.beginPath(); for (let q = 0; q < 40; q++) { const a = k * TAU / 5 + q * .11, r = 6 + q * 3.2; x.lineWidth = 14; x.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); } x.stroke(); } }));
+  const signs = places.map(w => paint(256, 80, x => { x.font = '400 50px "Lilita One",sans-serif'; x.textAlign = 'center'; x.lineJoin = 'round'; x.lineWidth = 14; x.strokeStyle = INK; x.fillStyle = '#ffd23f'; const n = w.name.replace('The ', ''); x.strokeText(n, 128, 57); x.fillText(n, 128, 57); }));
   for (const p of portals) {
-    const g = group(scene, p.x, p.y + 3.3, p.z); g.rotation.y = p.out.a; add(g, ring, '#8a5bff', 0, 0, 0); for (const x of [-2.4, 2.4]) add(g, BOX, '#5b3aa8', x, -3, 0, 1.8, 1.2, 1.8);
+    const g = group(root, p.x, p.y + 3.3, p.z); g.rotation.y = p.out.a; add(g, ring, '#8a5bff', 0, 0, 0); for (const x of [-2.4, 2.4]) add(g, BOX, '#5b3aa8', x, -3, 0, 1.8, 1.2, 1.8);
     p.disc = add(g, disc, new T.MeshBasicMaterial({ map: swirl[p.to], side: T.DoubleSide }), 0, 0, 0); const sign = new T.Sprite(new T.SpriteMaterial({ map: signs[p.to] })); sign.position.y = 5; sign.scale.set(6.4, 2, 1); g.add(sign);
   }
 }
@@ -104,7 +110,7 @@ scatter(5, 26, 1.9, 2.6, [[ROCK, '#8d80bf', 0, .8, 0, 2.2, 1.9, 1.9], [ROCK, '#a
 /* ---------- faces and feet ---------- */
 const face = (p, y, z, k = 1, wide = 1) => { for (const s of [-1, 1]) { add(p, SPH, '#fff', s * .5 * k, y, z, .36 * k, .4 * k, .24 * k); add(p, SPH, INK, s * .46 * k, y - .04 * k, z + .19 * k, .17 * k, .2 * k, .1 * k); add(p, BOX, INK, s * .52 * k, y + .46 * k, z + .12 * k, .72 * k, .16 * k, .16 * k, 0, 0, s * .38); } const m = group(p, 0, y - .95 * k, z); add(m, SPH, INK, 0, 0, 0, .85 * k * wide, .38 * k, .26 * k); add(m, SPH, '#f0433a', 0, -.12 * k, .13 * k, .5 * k * wide, .18 * k, .18 * k); for (let i = -2; i < 3; i++) add(m, CONE, '#fff', i * .3 * k * wide, .14 * k, .22 * k, .13 * k, .3 * k, .1 * k, PI); return m; };
 const legs = (p, c, foot, gap, len, r) => [-1, 1].map(s => { const g = group(p, s * gap, len, 0); add(g, CYL, c, 0, -len / 2, 0, r, len, r); add(g, SPH, foot, 0, -len + r * .7, r * .6, r * 1.5, r * .8, r * 2); return g; });
-const shade = (r) => { const m = new T.Mesh(new T.CircleGeometry(r, 20), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .22, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); m.rotation.x = -PI / 2; scene.add(m); return m; };
+const shade = (r, to = scene) => { const m = new T.Mesh(new T.CircleGeometry(r, 20), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .22, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); m.rotation.x = -PI / 2; to.add(m); return m; };
 
 /* ---------- the runners ---------- */
 function makeHero(k) {
@@ -149,33 +155,50 @@ const goldMat = new T.MeshLambertMaterial({ color: col('#ffd23f'), emissive: col
 
 /* ---------- things that live in the world ---------- */
 /* Each player has a body (H), a camera (V) and a model (hero). use(n) switches to player n. */
-let players = [], me, H, V, hero, giants = [], pests = [], stars = [], golds = [], bits = [], t = 0, noteT = 0, noteI = 0, shake = 0, ended = 0, who = '';
+let players = [], me, H, V, hero, pests = [], stars = [], bits = [], t = 0, noteT = 0, noteI = 0, shake = 0, ended = 0, leave = 0, who = '';
 const keys = {}, stick = { x: 0, y: 0 }, two = () => players.length > 1;
 const use = n => { me = players[n]; H = me.H; V = me.V; hero = me.hero; setMe(n); }, alive = () => players.filter(p => !team()[p.n].out);
 const eachP = f => { for (const p of alive()) { use(p.n); f(p); } use(0); }, closest = o => alive().sort((a, b) => near(a.H, o) - near(b.H, o))[0];
 const starMesh = new T.InstancedMesh(starShape(.7), goldMat, 96); starMesh.frustumCulled = false; scene.add(starMesh);
 const bitMesh = new T.InstancedMesh(BOX, new T.MeshBasicMaterial(), 140); bitMesh.frustumCulled = false; bitMesh.setColorAt(0, col('#fff')); scene.add(bitMesh);
 const waveMesh = new T.Mesh(new T.TorusGeometry(1, .08, 6, 40), new T.MeshBasicMaterial({ color: '#fff', transparent: true })); waveMesh.rotation.x = PI / 2; waveMesh.visible = false; scene.add(waveMesh); let wave = 0, waveR = 6;
-giants = BIG.map((make, i) => { const g = group(scene), body = group(g), L = make(body), s = spot(i, 112, i % 2 ? 24 : -24); g.scale.setScalar(.95); return { i, g, body, L, home: s, x: s.x, z: s.z, a: s.a + PI, dizzy: 0, spit: 3, left: 6, gone: false, shade: shade(4.6) }; });
-golds = WORLDS.map((w, i) => { const s = spot(i, [146, 170, 152, 146, 156, 155][i], 0), g = group(scene, s.x, s.y + 3, s.z), m = add(g, starShape(2), goldMat, 0, 0, 0); const b = add(g, CYL, new T.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: .32, fog: false, depthWrite: false }), 0, 60, 0, 1.6, 120, 1.6); return { i, x: s.x, y: s.y, z: s.z, g, m, got: false }; });
-function addPest(i, x, z, from) { const g = group(scene), b = group(g), [c, f] = PEST[i](b), p = { i, g, b, L: legs(b, c, f, .24, .5, .12), x, z, y: land(x, z), hx: x, hz: z, a: rnd() * TAU, flat: 0, extra: !!from, shade: shade(.7) }; if (from) { p.fly = 0; p.from = from; } pests.push(p); return p; }
+
+/* ---------- the two worlds ---------- */
+const SETS = [
+  { big: BIG, pest: PEST, grass: '#8fcf5a', sea: '#2f9be0', mid: ['#6cc4f5', '#cfeefb'], build: build1,
+    // spiky: only powers beat the little monsters. one: a power knocks out one planet at a time. low: you float when you jump
+    places: WORLDS.map((w, i) => ({ ...w, who: GANG[i].who, hi: i ? GANG[i].hi : 'Watch out for the pyramid!', floor: [w.ground[0], '#a9cf6b', '#4fa648', w.ground[0], w.ground[0], w.ground[0]][i], map: ['#f3c36b', '#a9cf6b', '#3f9d4b', '#ffb7d2', '#ffffff', '#8d80bf'][i], gold: [146, 170, 152, 146, 156, 155][i], dark: [0, 0, 0, 0, .55, 1][i], spiky: i == 4, one: i == 5, low: i == 5, ...(i == 4 && { beach: 0 }), ...(i == 5 && { beach: 0, path: 0 }) })) },
+  makeWorld2({ T, add, group, landmark, scatter, spot, face, legs, glow, col, BOX, SPH, ROCK, CYL, CONE, PYR, HALF, INK, PI, TAU, solid: s => solids.push(s) }),
+], made = [];
+function enter(n) {                          // go to World 1 (n = 0) or World 2 (n = 1). It is built the first time you go
+  made.forEach(w => { if (w) w.root.visible = false; });
+  if (!made[n]) {
+    W = made[n] = { ...SETS[n], n, root: group(scene), solids: [], portals: [] }; ({ root, places, solids, portals } = W); seed = 42;
+    ground(W.grass, W.sea); makePortals(); W.build(); signpost(); drawPortals();
+    W.giants = W.big.map((make, i) => { const g = group(root), body = group(g), L = make(body), s = spot(i, 112, i % 2 ? 24 : -24); g.scale.setScalar(.95); return { i, g, body, L, home: s, x: s.x, z: s.z, a: s.a + PI, dizzy: 0, spit: 3, left: 6, gone: false, shade: shade(4.6, root) }; });
+    W.golds = places.map((w, i) => { const s = spot(i, w.gold, 0), g = group(root, s.x, s.y + 3, s.z), m = add(g, starShape(2), goldMat, 0, 0, 0); const b = add(g, CYL, new T.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: .32, fog: false, depthWrite: false }), 0, 60, 0, 1.6, 120, 1.6); return { i, x: s.x, y: s.y, z: s.z, g, m, got: false }; });
+  }
+  W = made[n]; ({ root, places, solids, portals, giants, golds } = W); root.visible = true; G.land = n;
+}
+function addPest(i, x, z, from) { const g = group(scene), b = group(g), [c, f] = W.pest[i](b), p = { i, g, b, L: legs(b, c, f, .24, .5, .12), x, z, y: land(x, z), hx: x, hz: z, a: rnd() * TAU, flat: 0, extra: !!from, shade: shade(.7) }; if (from) { p.fly = 0; p.from = from; } pests.push(p); return p; }
 const drop = p => { scene.remove(p.g, p.shade); p.shade.geometry.dispose(); p.shade.material.dispose(); };
 const puff = (x, y, z, n, cols, v = 6) => { for (let i = 0; i < (calm ? Math.min(n, 5) : n) && bits.length < 140; i++) bits.push({ x, y, z, vx: (Math.random() - .5) * v * 2, vy: Math.random() * v * 1.3, vz: (Math.random() - .5) * v * 2, l: .5 + Math.random() * .4, c: col(cols[i % cols.length]) }); };
-const powered = k => G.pow > 0 && G.hero == k, tough = () => powered(1) || powered(3) || powered(4), tuff = p => p.army || p.i == 4;   // slams do not work on armies or spikes
+const powered = k => G.pow > 0 && G.hero == k, tough = () => powered(1) || powered(3) || powered(4), tuff = p => p.army || places[p.i].spiky;   // slams do not work on armies or spikes
 
-function reset(d) {
+function reset(d = {}) {
+  enter(d.world || 0); leave = 0;
   for (const p of players) { scene.remove(p.hero.root, p.shade, p.bubble); }
   newTeam(); players = team().map((q, n) => { const bubble = add(scene, SPH, new T.MeshLambertMaterial({ color: '#bff0ff', transparent: true, opacity: .4, depthWrite: false }), 0, 0, 0, 1.8); bubble.visible = false; return { n, hero: makeHero(q.hero), shade: shade(.75), bubble, wasOut: false, zone: -1, camK: 1, sky: new T.Color('#8fd0f5'), night: 0, H: { x: n * 3 - (team().length > 1 ? 1.5 : 0), y: 0, z: 4, vx: 0, vy: 0, vz: 0, a: 0, air: false, jumps: 0, slam: false, step: 0, push: 0 }, V: { yaw: 0, tilt: .32, dist: 9, drag: 0 } }; }); use(0);
-  G.gold = 0; for (const q of team()) q.safe = 1.5; if (d) { Object.assign(G, { hearts: d.hearts, stars: d.stars, squished: d.squished }); G.gold = d.got.length; }
+  G.gold = 0; for (const q of team()) q.safe = 1.5; if (d.got) { Object.assign(G, { hearts: d.hearts, stars: d.stars, squished: d.squished }); G.gold = d.got.length; } if (d.team) team().forEach((q, i) => Object.assign(q, d.team[i]));
   pests.forEach(drop); pests = []; bits = []; ended = 0; seed = 99;
   const place = (i, r0, r1) => { for (let k = 0; k < 60; k++) { const s = spot(i, r0 + rnd() * (r1 - r0), (rnd() - .5) * 120); if (zoneAt(s.x, s.z) == i && !taken(s.x, s.z, 1.5)) return s; } return spot(i, 90, 0); };
   for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) { const s = place(i, 60, 200); addPest(i, s.x, s.z); }
   stars = []; for (let i = 0; i < 6; i++) for (let k = 0; k < 16; k++) { const s = k < 6 ? spot(i, 42 + k * 9, 0) : place(i, 45, 205); stars.push({ x: s.x, y: s.y + 1.2, z: s.z }); }
-  golds.forEach(o => { o.got = !!d && d.got.includes(o.i); o.g.visible = !o.got; }); giants.forEach(m => { Object.assign(m, { x: m.home.x, z: m.home.z, dizzy: 0, spit: 3, left: 6, gone: false }); m.L.forEach(l => l.visible = true); });
+  golds.forEach(o => { o.got = !!d.got && d.got.includes(o.i); o.g.visible = !o.got; }); giants.forEach(m => { Object.assign(m, { x: m.home.x, z: m.home.z, dizzy: 0, spit: 3, left: 6, gone: false }); m.L.forEach(l => l.visible = true); });
 }
 /* ---------- moves ---------- */
-const grav = () => me.zone == 5 ? 15 : 36;
-function jump() { if (G.mode != 'play' || ended || G.out || powered(0)) return; if (H.jumps >= 2) return slam(); H.vy = JUMP * (H.jumps ? .95 : 1) * (me.zone == 5 ? .85 : 1); H.jumps++; H.air = true; H.slam = false; beep(H.jumps > 1 ? 520 : 380, .16, 'square', .05, H.jumps > 1 ? 1000 : 760); puff(H.x, H.y + .2, H.z, 5, ['#fff'], 2); }
+const here = () => places[me.zone] || {}, grav = () => here().low ? 15 : 36;
+function jump() { if (G.mode != 'play' || ended || G.out || powered(0)) return; if (H.jumps >= 2) return slam(); H.vy = JUMP * (H.jumps ? .95 : 1) * (here().low ? .85 : 1); H.jumps++; H.air = true; H.slam = false; beep(H.jumps > 1 ? 520 : 380, .16, 'square', .05, H.jumps > 1 ? 1000 : 760); puff(H.x, H.y + .2, H.z, 5, ['#fff'], 2); }
 function slam() { if (G.mode != 'play' || !H.air || H.slam || powered(0) || G.out) return; H.slam = true; H.vy = -42; beep(900, .15, 'sawtooth', .04, 200); }
 function squish(p) { p.flat = .8; p.fly = undefined; G.squished++; G.stars += 3; beep(240, .18, 'square', .08, 70); beep(700, .15, 'triangle', .08, 1300); puff(p.x, p.y + 1, p.z, 14, ['#fff', '#ffd23f', '#f1e6c8'], 6); }
 const ring = r => { wave = .4; waveR = r; waveMesh.position.set(H.x, land(H.x, H.z) + .3, H.z); };
@@ -185,14 +208,14 @@ function popPlanet(m) {                      // on the Moon each power knocks ou
   if (m.left) banner(m.left == 1 ? 'Boom! Only the biggest planet is left!' : `Boom! ${m.left} planets left!`, 1800); else { m.gone = true; G.stars += 20; for (const p of alive()) team()[p.n].hearts = HEARTS; banner('You beat all the planets! 20 extra stars!', 3200); }
 }
 function power() {
-  if (G.mode != 'play' || ended || G.out || G.pow > 0 || G.charge < 1) return; const k = G.hero, gang = giants[5]; G.pow = HEROES[k].secs + (k == 2 ? .6 : 1); G.charge = 0; H.slam = false; puff(H.x, H.y + 1, H.z, 16, ['#ffd23f', '#fff', HEROES[k].body], 7);
+  if (G.mode != 'play' || ended || G.out || G.pow > 0 || G.charge < 1) return; const k = G.hero, gang = giants.find(m => places[m.i].one); G.pow = HEROES[k].secs + (k == 2 ? .6 : 1); G.charge = 0; H.slam = false; puff(H.x, H.y + 1, H.z, 16, ['#ffd23f', '#fff', HEROES[k].body], 7);
   for (const p of pests) if (p.army && !p.flat && near(p, H) < 32) squish(p);   // any power beats an army
-  if (me.zone == 5 && !gang.gone && near(gang, H) < 60) popPlanet(gang);
+  if (here().one && !gang.gone && near(gang, H) < 60) popPlanet(gang);
   if (k == 4) { banner('ROAR!', 1000); ring(26); shake = .5; beep(170, .8, 'sawtooth', .12, 55); beep(120, .8, 'square', .07, 45); for (const p of pests) if (!p.flat && near(p, H) < 26) squish(p); for (const m of giants) if (near(m, H) < 34) daze(m, 5); }
   else if (k == 2) beep(1500, .9, 'sawtooth', .06, 300); else if (k == 3) { beep(90, .5, 'square', .09, 260); shake = .3; } else chord(523, 784, 1047);
 }
 function hurt(x, z, by) {
-  if (G.safe > 0 || tough() || ended) return; const d = Math.hypot(H.x - x, H.z - z) || 1; H.vx = (H.x - x) / d * 20; H.vz = (H.z - z) / d * 20; H.push = .35; H.vy = 8; H.air = true; H.slam = false; G.hearts--; G.safe = 2.2; shake = .3; beep(220, .3, 'sawtooth', .08, 70); puff(H.x, H.y + 1, H.z, 12, ['#ffd23f', '#fff'], 6);
+  if (G.safe > 0 || tough() || ended || leave) return; const d = Math.hypot(H.x - x, H.z - z) || 1; H.vx = (H.x - x) / d * 20; H.vz = (H.z - z) / d * 20; H.push = .35; H.vy = 8; H.air = true; H.slam = false; G.hearts--; G.safe = 2.2; shake = .3; beep(220, .3, 'sawtooth', .08, 70); puff(H.x, H.y + 1, H.z, 12, ['#ffd23f', '#fff'], 6);
   for (const p of pests) if (p.army && near(p, H) < 14) { p.gone = true; puff(p.x, p.y + 1, p.z, 6, ['#fff'], 4); }
   if (G.hearts > 0) return; const pal = alive().find(p => p != me); H.vx = H.vz = 0;
   if (pal) { G.out = true; G.pow = 0; me.wasOut = true; team()[pal.n].rescue = 0; banner(`Player ${me.n + 1} is in a bubble! Player ${pal.n + 1}, get 10 stars to save them!`, 3400); } else { ended = 1.5; who = by; }
@@ -203,11 +226,12 @@ const push = (o, r, big) => { for (const s of solids) { if (s.r <= 0 || (big && 
 const held = (...k) => k.some(q => keys[q]) ? 1 : 0;
 const steer = () => !two() ? [held('d', 'arrowright') - held('a', 'arrowleft') + stick.x, held('w', 'arrowup') - held('s', 'arrowdown') + stick.y] : me.n ? [held('arrowright') - held('arrowleft'), held('arrowup') - held('arrowdown')] : [held('d') - held('a') + stick.x, held('w') - held('s') + stick.y];
 function walk(dt) {
-  G.safe -= dt; if (G.pow > 0) { G.pow -= dt; if (G.pow <= 0) G.safe = Math.max(G.safe, 1); } else G.charge = Math.min(1, G.charge + dt / (me.zone == 5 ? MOON_RECHARGE : RECHARGE));
+  G.safe -= dt; if (G.pow > 0) { G.pow -= dt; if (G.pow <= 0) G.safe = Math.max(G.safe, 1); } else G.charge = Math.min(1, G.charge + dt / (here().one ? MOON_RECHARGE : RECHARGE));
   let [ix, iz] = steer(); if (ended) ix = iz = 0;     // run where the camera looks
   const il = Math.hypot(ix, iz), go = Math.min(1, il), sp = RUN * (powered(1) ? 1.7 : powered(4) ? 1.4 : powered(0) ? 1.2 : 1); let wx = 0, wz = 0;
-  if (il > .1) { const a = V.yaw + Math.atan2(-ix, iz); wx = Math.sin(a) * go * sp; wz = Math.cos(a) * go * sp; H.a = turn(H.a, a, Math.min(1, dt * 12)); if (V.drag <= 0) V.yaw += clamp(-ix / il, -1, 1) * 1.5 * dt; H.step += dt * 13; }
+  if (il > .1) { const a = V.yaw + Math.atan2(-ix, iz); wx = Math.sin(a) * go * sp; wz = Math.cos(a) * go * sp; if (!locked(me)) H.a = turn(H.a, a, Math.min(1, dt * 12)); if (V.drag <= 0 && !locked(me)) V.yaw += clamp(-ix / il, -1, 1) * 1.5 * dt; H.step += dt * 13; }
   else if (powered(1) || powered(4)) { wx = Math.sin(H.a) * sp; wz = Math.cos(H.a) * sp; }
+  if (locked(me)) H.a = turn(H.a, V.yaw, Math.min(1, dt * 18));   // mouse locked: always look where the camera looks
   V.drag -= dt; H.push = Math.max(0, H.push - dt); const k = Math.min(1, dt * (H.push > 0 ? 1 : 11)); H.vx += (wx - H.vx) * k; H.vz += (wz - H.vz) * k; H.x += H.vx * dt; H.z += H.vz * dt; push(H, powered(3) ? 1.6 : .55);
   const floor = land(H.x, H.z);
   if (powered(0)) { H.y += (floor + 7 - H.y) * Math.min(1, dt * 4); H.vy = 0; H.air = true; H.jumps = 1; }
@@ -217,22 +241,26 @@ function walk(dt) {
   if (!me.warp && !ended) for (const p of portals) if (near(p, H) < 2.4 && H.y < p.y + 8) {   // step in here, pop out there
     const o = p.pair.out; puff(H.x, H.y + 1, H.z, 10, ['#8a5bff', '#fff'], 6); Object.assign(H, { x: o.x, z: o.z, y: land(o.x, o.z), a: o.a, vx: 0, vz: 0, vy: 0, push: 0, air: false, jumps: 0, slam: false }); V.yaw = o.a; me.camK = 1; me.warp = 1.5; G.safe = Math.max(G.safe, 1.5); beep(260, .45, 'sine', .1, 1200); beep(520, .4, 'triangle', .06, 1800); puff(H.x, H.y + 1, H.z, 14, ['#8a5bff', '#fff'], 6); break;
   }
-  const z = zoneAt(H.x, H.z); if (z != me.zone) { me.zone = z; if (z >= 0) { stampFor(z); banner('Welcome to ' + WORLDS[z].name.replace('The ', 'the ') + '! ' + (z ? GANG[z].hi : 'Watch out for the pyramid!'), 2800); chord(523, 659, 784); } }
+  const z = zoneAt(H.x, H.z); if (z != me.zone) { me.zone = z; if (z >= 0) { if (!W.n) stampFor(z); if (!leave) banner('Welcome to ' + places[z].name.replace('The ', 'the ') + '! ' + places[z].hi, 2800); chord(523, 659, 784); } }
   for (const s of stars) { const d = Math.hypot(s.x - H.x, s.z - H.z); if (!s.got && d < (powered(3) ? 4 : 1.9) && Math.abs(s.y - H.y - 1) < (powered(0) ? 9 : 3.5)) { s.got = 1; const n = me.n; gotStar(); use(n); beep(880, .09, 'square', .035, 1320); puff(s.x, s.y, s.z, 5, ['#ffd23f'], 3); if (G.stars % 30 == 0 && G.hearts < HEARTS) { G.hearts++; banner('30 stars! Extra heart!', 1500); } } }
-  for (const o of golds) if (!o.got && near(o, H) < 4.5 && H.y < o.y + 9) { o.got = true; o.g.visible = false; G.gold++; G.stars += 10; chord(523, 659, 784, 1047, 1319); puff(o.x, o.y + 3, o.z, 40, ['#ffd23f', '#fff', '#f0433a', '#7fe0ff'], 11); G.hearts = Math.min(HEARTS, G.hearts + 1); if (G.gold == 6) { banner(two() ? 'You found all 6 gold stars! World Champions!' : 'You found all 6 gold stars! World Champion!', 6000); setTimeout(() => chord(784, 988, 1175, 1568), 700); } else banner(`Gold star! ${6 - G.gold} more to find!`, 2400); }
+  for (const o of golds) if (!o.got && near(o, H) < 4.5 && H.y < o.y + 9) { o.got = true; o.g.visible = false; G.gold++; G.stars += 10; chord(523, 659, 784, 1047, 1319); puff(o.x, o.y + 3, o.z, 40, ['#ffd23f', '#fff', '#f0433a', '#7fe0ff'], 11); G.hearts = Math.min(HEARTS, G.hearts + 1); if (G.gold == 6) { leave = 5; if (!W.n) { save.world2 = true; keep(); banner('World 1 finished! Next stop: World 2!', 4800); } else banner(two() ? 'You finished World 2! World Champions!' : 'You finished World 2! World Champion!', 4800); setTimeout(() => chord(784, 988, 1175, 1568), 700); } else banner(`Gold star! ${6 - G.gold} more to find!`, 2400); }
 }
 function step(dt) {
   t += dt; shake -= dt; wave -= dt; if (ended) { ended -= dt; if (ended <= 0) { ended = 0; finish(); return; } }
+  if (leave) {                               // a little party, then off to the next world
+    const was = leave; leave = Math.max(0, leave - dt); if (Math.floor(was * 3) != Math.floor(leave * 3)) for (const p of alive()) puff(p.H.x, p.H.y + 5, p.H.z, 12, ['#ffd23f', '#f0433a', '#7fe0ff', '#5fd66a', '#ff9fc4'], 9);
+    if (!leave) { if (W.n) return finish(true); return start({ world: 1, team: team().map(q => ({ stars: q.stars, squished: q.squished })) }); }
+  }
   eachP(() => walk(dt));
   for (const p of players) { const q = team()[p.n], pal = alive()[0]; if (q.out && pal) { p.H.x = pal.H.x + 2.6; p.H.z = pal.H.z; p.H.y = pal.H.y + 4 + Math.sin(t * 2.5) * .4; p.V.yaw = pal.V.yaw; } else if (p.wasOut) { p.wasOut = false; Object.assign(p.H, { air: true, vx: 0, vy: 0, vz: 0, jumps: 1, slam: false }); } }
   for (const m of giants) {                  // giants hunt the closest player in their place
-    if (m.gone) continue; m.dizzy -= dt; m.spit -= dt; const c = closest(m); use(c.n); const d = near(m, H), hunt = me.zone == m.i && d < 75 && !ended && G.safe < 1.2, tx = hunt ? H.x : m.home.x, tz = hunt ? H.z : m.home.z, q = Math.hypot(tx - m.x, tz - m.z); m.go = m.dizzy <= 0 && q > 2;
+    if (m.gone) continue; m.dizzy -= dt; m.spit -= dt; const c = closest(m); use(c.n); const d = near(m, H), hunt = me.zone == m.i && d < 75 && !ended && !leave && G.safe < 1.2, tx = hunt ? H.x : m.home.x, tz = hunt ? H.z : m.home.z, q = Math.hypot(tx - m.x, tz - m.z); m.go = m.dizzy <= 0 && q > 2;
     if (m.go) { m.a = turn(m.a, Math.atan2(tx - m.x, tz - m.z), Math.min(1, dt * 4)); const v = GIANT_SPEED * (hunt ? 1 : .6); m.x += Math.sin(m.a) * v * dt; m.z += Math.cos(m.a) * v * dt; push(m, 3, true); }
     if (hunt && m.dizzy <= 0 && m.spit <= 0 && d > 11 && !pests.some(p => p.army && p.i == m.i)) {   // an army jumps out and runs after you, faster than you
-      m.spit = 11; const n = G.gold > 2 ? 3 : 2, a = Math.atan2(H.x - m.x, H.z - m.z); for (let i = 0; i < n; i++) { const w = (i - (n - 1) / 2) * 2.4, p = addPest(m.i, m.x + Math.sin(a) * 7 + Math.cos(a) * w, m.z + Math.cos(a) * 7 - Math.sin(a) * w, { x: m.x, y: land(m.x, m.z) + 6, z: m.z }); Object.assign(p, { army: true, life: 8, a }); }
+      m.spit = 11; const n = G.gold > 2 || W.n ? 3 : 2, a = Math.atan2(H.x - m.x, H.z - m.z); for (let i = 0; i < n; i++) { const w = (i - (n - 1) / 2) * 2.4, p = addPest(m.i, m.x + Math.sin(a) * 7 + Math.cos(a) * w, m.z + Math.cos(a) * 7 - Math.sin(a) * w, { x: m.x, y: land(m.x, m.z) + 6, z: m.z }); Object.assign(p, { army: true, life: 8, a }); }
       beep(130, .35, 'sawtooth', .07, 420); banner('An army is behind you! Use your power!', 1800);
     }
-    eachP(() => { const d = near(m, H); if (d < 4.8 && H.y < land(m.x, m.z) + 8) { if (tough()) daze(m, 4); else if (m.dizzy <= 0 && G.safe <= 0) { hurt(m.x, m.z, GANG[m.i].who); m.dizzy = 2; } } if (powered(2) && inBeam(m, 4)) daze(m, 5); });
+    eachP(() => { const d = near(m, H); if (d < 4.8 && H.y < land(m.x, m.z) + 8) { if (tough()) daze(m, 4); else if (m.dizzy <= 0 && G.safe <= 0) { hurt(m.x, m.z, places[m.i].who); m.dizzy = 2; } } if (powered(2) && inBeam(m, 4)) daze(m, 5); });
   }
   for (const p of pests) {                   // little monsters
     if (p.flat) { p.flat -= dt; if (p.flat <= 0) p.gone = true; continue; } if (p.gone) continue;
@@ -245,19 +273,20 @@ function step(dt) {
       if (p.flat || p.gone) return; const d = near(p, H);
       if (powered(2) && inBeam(p, 1.6) || powered(0) && d < 5) return squish(p);
       if (d >= (powered(3) ? 4 : tough() ? 2 : 1.35) || H.y >= p.y + (powered(3) ? 6 : 2.1)) return;
-      if (tough()) squish(p); else if (H.air && H.vy < 0 && H.y > p.y + .7 && p.i != 4) { if (!p.army) squish(p); else beep(300, .15, 'square', .05, 600); H.vy = 12; H.jumps = 1; H.slam = false; } else { if (p.i == 4 && H.air && G.safe <= 0) banner('Ouch! Spikes! Use your power!', 1500); hurt(p.x, p.z, GANG[p.i].who); }
+      if (tough()) squish(p); else if (H.air && H.vy < 0 && H.y > p.y + .7 && !places[p.i].spiky) { if (!p.army) squish(p); else beep(300, .15, 'square', .05, 600); H.vy = 12; H.jumps = 1; H.slam = false; } else { if (places[p.i].spiky && H.air && G.safe <= 0) banner(`Ouch! ${places[p.i].ouch || 'Spikes!'} Use your power!`, 1500); hurt(p.x, p.z, places[p.i].who); }
     });
   }
   for (const p of pests) if (p.gone) { drop(p); if (!p.extra) O.back.push({ i: p.i, x: p.hx, z: p.hz, l: 18 }); } pests = pests.filter(p => !p.gone);
   for (const b of O.back) { b.l -= dt; if (b.l <= 0 && players.every(p => near(b, p.H) > 45)) { b.gone = 1; addPest(b.i, b.x, b.z); } } O.back = O.back.filter(b => !b.gone);
   for (const b of bits) { b.vy -= 14 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.l -= dt; } bits = bits.filter(b => b.l > 0); use(0);
-  noteT -= dt; if (noteT <= 0) { noteT = .27; const tune = WORLDS[Math.max(0, me.zone)].tune, n = tune[noteI++ % 8]; beep(262 * 2 ** (n / 12), .22, 'triangle', .028); if (noteI % 4 == 1) beep(131 * 2 ** (tune[0] / 12), .3, 'sine', .05); }
+  noteT -= dt; if (noteT <= 0) { noteT = .27; const tune = places[Math.max(0, me.zone)].tune, n = tune[noteI++ % 8]; beep(262 * 2 ** (n / 12), .22, 'triangle', .028); if (noteI % 4 == 1) beep(131 * 2 ** (tune[0] / 12), .3, 'sine', .05); }
 }
 const inBeam = (o, w) => { const dx = o.x - H.x, dz = o.z - H.z, f = dx * Math.sin(H.a) + dz * Math.cos(H.a); return f > 0 && f < 60 && Math.abs(dx * Math.cos(H.a) - dz * Math.sin(H.a)) < w; };
-function finish() {
+function finish(won) {
   const many = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
-  if (two()) { const [A, B] = team(); return over(A.stars == B.stars ? 'It is a tie!' : `Player ${A.stars > B.stars ? 1 : 2} wins!`, [A, B].map(q => `Player ${q.n + 1}: ${many(q.stars, 'star')}, ${q.squished} squished`).join('\n'), `You found ${G.gold} of 6 gold stars together!`); }
-  if (G.stars > (save.openBest || 0)) save.openBest = G.stars; over(who + ' got you!', `You found ${G.gold} of 6 gold stars, got ${many(G.stars, 'star')} and squished ${many(G.squished, 'monster')}!`, `Your most stars in Open World: ${save.openBest || 0}.`);
+  O.next = won ? 0 : W.n; const world = W.n ? ' in World 2' : '';
+  if (two()) { const [A, B] = team(); return over(won ? 'You finished the whole game!' : A.stars == B.stars ? 'It is a tie!' : `Player ${A.stars > B.stars ? 1 : 2} wins!`, [A, B].map(q => `Player ${q.n + 1}: ${many(q.stars, 'star')}, ${q.squished} squished`).join('\n'), won ? A.stars == B.stars ? 'You both win! It is a tie!' : `World Champions! Player ${A.stars > B.stars ? 1 : 2} got the most stars!` : `You found ${G.gold} of 6 gold stars together${world}!`); }
+  if (G.stars > (save.openBest || 0)) save.openBest = G.stars; over(won ? 'You finished the whole game!' : who + ' got you!', won ? `World Champion! You got ${many(G.stars, 'star')} and squished ${many(G.squished, 'monster')}!` : `You found ${G.gold} of 6 gold stars${world}, got ${many(G.stars, 'star')} and squished ${many(G.squished, 'monster')}!`, `Your most stars in Open World: ${save.openBest || 0}.`);
 }
 
 /* ---------- draw it ---------- */
@@ -270,7 +299,7 @@ function pose(dt) {                          // move one runner's arms, legs and
   const floor = land(H.x, H.z); me.shade.position.set(H.x, floor + .12, H.z); me.shade.scale.setScalar((big > 1 ? 2.6 : 1) / (1 + (H.y - floor) * .08)); me.bubble.visible = out; me.bubble.position.set(H.x, H.y + 1.1, H.z);
 }
 function view(dt, x, w, h) {                 // the third person camera, behind one player
-  const z = me.zone, sky = z < 0 ? ['#6cc4f5', '#cfeefb'] : WORLDS[z].sky, e = Math.min(1, dt * 1.6), dark = z == 5 ? 1 : z == 4 ? .55 : 0; me.sky.lerp(skyA.set(sky[z == 5 ? 0 : 1]).lerp(skyB.set(sky[0]), .45).convertSRGBToLinear(), e); me.night += (dark - me.night) * e;
+  const z = me.zone, sky = z < 0 ? W.mid : places[z].sky, e = Math.min(1, dt * 1.6), dark = here().dark || 0; me.sky.lerp(skyA.set(sky[dark == 1 ? 0 : 1]).lerp(skyB.set(sky[0]), .45).convertSRGBToLinear(), e); me.night += (dark - me.night) * e;
   scene.background.copy(me.sky); scene.fog.color.copy(me.sky); night.material.opacity = me.night; night.position.set(H.x, 0, H.z);
   const big = me.big > 1, far = V.dist * (big ? 1.8 : 1), cx = Math.sin(V.yaw), cz = Math.cos(V.yaw), flat = Math.cos(V.tilt), up = Math.sin(V.tilt), hy = H.y + (big ? 4.5 : 1.9); let free = 1;
   for (let q = .25; q <= 1; q += .125) { const x = H.x - cx * flat * far * q, z = H.z - cz * flat * far * q, y = hy + up * far * q; if (solids.some(s => s.r > 1.5 && y < s.h && Math.hypot(s.x - x, s.z - z) < s.r + .4)) { free = Math.max(.22, q - .13); break; } } me.camK += (free - me.camK) * Math.min(1, dt * (free < me.camK ? 14 : 3));
@@ -292,9 +321,9 @@ function draw(dt) {
   mapT -= dt; if (mapT <= 0) { mapT = .1; drawMap(); }
 }
 function drawMap() {   // north is up; places are slices
-  const c = map, R0 = 70; c.clearRect(0, 0, 150, 150); c.save(); c.translate(75, 75); c.beginPath(); c.arc(0, 0, R0, 0, TAU); c.fillStyle = '#2f9be0'; c.fill(); const q = 66 / SIZE, P = (x, z) => [-x * q, -z * q];
-  for (let i = 0; i < 6; i++) { const a = -PI / 2 - angleOf(i); c.fillStyle = ['#f3c36b', '#a9cf6b', '#3f9d4b', '#ffb7d2', '#ffffff', '#8d80bf'][i]; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 64, a - PI / 6, a + PI / 6); c.fill(); }
-  c.fillStyle = '#8fcf5a'; c.beginPath(); c.arc(0, 0, 9, 0, TAU); c.fill();
+  const c = map, R0 = 70; c.clearRect(0, 0, 150, 150); c.save(); c.translate(75, 75); c.beginPath(); c.arc(0, 0, R0, 0, TAU); c.fillStyle = W.sea; c.fill(); const q = 66 / SIZE, P = (x, z) => [-x * q, -z * q];
+  for (let i = 0; i < 6; i++) { const a = -PI / 2 - angleOf(i); c.fillStyle = places[i].map; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 64, a - PI / 6, a + PI / 6); c.fill(); }
+  c.fillStyle = W.grass; c.beginPath(); c.arc(0, 0, 9, 0, TAU); c.fill();
   for (const p of portals) { const [x, y] = P(p.x, p.z); c.strokeStyle = '#6a35f0'; c.fillStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 3.5, 0, TAU); c.fill(); c.stroke(); }
   for (const m of giants) if (!m.gone) { const [x, y] = P(m.x, m.z); c.fillStyle = '#f0433a'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 5, 0, TAU); c.fill(); c.stroke(); }
   for (const o of golds) if (!o.got) { const [x, y] = P(o.x, o.z); c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * PI / 5 - PI / 2, r = i % 2 ? 4 : 8.500; c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } c.closePath(); c.strokeStyle = INK; c.lineWidth = 3; c.stroke(); c.fillStyle = '#ffd23f'; c.fill(); }
@@ -306,25 +335,36 @@ function drawMap() {   // north is up; places are slices
 const act = (n, f) => { if (!players[n]) return; use(n); f(); use(0); };
 addEventListener('keydown', e => {           // 1 player: Space, C, X. 2 players: player 2 has Enter to jump and Right Shift for power
   if (!G.open || G.mode != 'play') return; const k = e.key.toLowerCase(); if (k == ' ' || k == 'enter' || k == '/' || k.startsWith('arrow')) e.preventDefault(); keys[k] = true; if (e.repeat) return;
-  if (k == ' ') act(0, jump); if (k == 'c' || k == 'e') act(0, slam); if (k == 'x' || k == 'f' || k == 'shift' && !two()) act(0, power);
+  if (k == ' ') act(0, jump); if (k == 'c' || k == 'e') act(0, slam); if (k == 'f' || k == 'x') act(0, power); if (k == 'shift' && !(two() && e.code == 'ShiftRight')) setLock(!lock);
   if (two()) { if (k == 'enter') act(1, jump); if (k == '/' || e.code == 'ShiftRight') act(1, power); }
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 const letGo = () => { for (const k in keys) keys[k] = false; stick.x = stick.y = 0; $('knob').style.transform = ''; }; addEventListener('blur', letGo);
+/* Shift locks the mouse: then moving it turns the camera, with no button held (in 2 players it is player 1's camera).
+   lock: 0 = off, 1 = the browser holds the mouse, 2 = the browser said no, so we hide the arrow and turn at the edges */
+let lock = 0, mouseX = -1, lockAt = 0; const locked = p => lock && p.n == 0;
+function setLock(on) {
+  if (!on == !lock) return; lock = on ? 2 : 0; mouseX = -1; lockAt = performance.now(); document.body.classList.toggle('locked', !!on); beep(on ? 700 : 450, .08, 'triangle', .05);
+  if (on) try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} else if (document.pointerLockElement) document.exitPointerLock();
+}
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement == cv) { if (lock) lock = 1; else document.exitPointerLock(); } else if (lock == 1) { setLock(false); if (G.open && G.mode == 'play') pause(); } });   // Esc lets go of the mouse and pauses
+addEventListener('mousemove', e => { if (!lock || G.mode != 'play' || !players[0] || performance.now() - lockAt < 200) return;   // the first moment can jump
+  const V = players[0].V, big = v => clamp(v, -120, 120); V.yaw -= big(e.movementX) * .0035; V.tilt = clamp(V.tilt + big(e.movementY) * .0025, -.05, 1.1); mouseX = e.clientX; });
 let dragId = null, lx, ly, dv;
 cv.addEventListener('pointerdown', e => { dragId = e.pointerId; dv = players[two() && e.clientX > innerWidth / 2 ? 1 : 0].V; lx = e.clientX; ly = e.clientY; try { cv.setPointerCapture(dragId); } catch {} });
-cv.addEventListener('pointermove', e => { if (e.pointerId !== dragId) return; dv.yaw -= (e.clientX - lx) * .0065; dv.tilt = clamp(dv.tilt + (e.clientY - ly) * .004, -.05, 1.1); lx = e.clientX; ly = e.clientY; dv.drag = 1.5; });
+cv.addEventListener('pointermove', e => { if (e.pointerId !== dragId || lock) return; dv.yaw -= (e.clientX - lx) * .0065; dv.tilt = clamp(dv.tilt + (e.clientY - ly) * .004, -.05, 1.1); lx = e.clientX; ly = e.clientY; dv.drag = 1.5; });
 for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => dragId = null);
 cv.addEventListener('wheel', e => { const V = players[two() && e.clientX > innerWidth / 2 ? 1 : 0].V; V.dist = clamp(V.dist + e.deltaY * .01, 5, 20); }, { passive: true });
 const st = $('stick'); let sid = null; const moveStick = e => { const b = st.getBoundingClientRect(), r = b.width / 2; let x = (e.clientX - b.left - r) / (r * .75), y = (e.clientY - b.top - r) / (r * .75); const l = Math.max(1, Math.hypot(x, y)); x /= l; y /= l; stick.x = x; stick.y = -y; $('knob').style.transform = `translate(${x * 34}px,${y * 34}px)`; };
 st.addEventListener('pointerdown', e => { sid = e.pointerId; try { st.setPointerCapture(sid); } catch {} moveStick(e); }); st.addEventListener('pointermove', e => e.pointerId === sid && moveStick(e)); for (const n of ['pointerup', 'pointercancel']) st.addEventListener(n, () => { sid = null; stick.x = stick.y = 0; $('knob').style.transform = ''; });
 
 let last = 0, acc = 0;
-function frame(n) { if (!G.open) { O.on = false; return; } requestAnimationFrame(frame); const dt = Math.min(.1, (n - last) / 1000 || 0); last = n; if (G.mode == 'play') { acc += dt; while (acc >= 1 / 60 && G.mode == 'play') { step(1 / 60); acc -= 1 / 60; } hud(); } draw(dt); }
-const O = { back: [], keys, step, draw, giants, golds, portals, spot, addPest, use, get H() { return H; }, get V() { return V; }, get pests() { return pests; }, get players() { return players; },
+function frame(n) { if (!G.open) { O.on = false; return; } requestAnimationFrame(frame); const dt = Math.min(.1, (n - last) / 1000 || 0); last = n; if (lock && G.mode != 'play') setLock(false); if (lock == 2 && mouseX >= 0) { const w = innerWidth, k = mouseX < w * .06 ? 1 : mouseX > w * .94 ? -1 : 0; players[0].V.yaw += k * 2.4 * dt; } if (G.mode == 'play') { acc += dt; while (acc >= 1 / 60 && G.mode == 'play') { step(1 / 60); acc -= 1 / 60; } hud(); } draw(dt); }
+function start(d) { letGo(); O.back = []; G.open = true; reset(d); show('play'); document.activeElement?.blur(); banner(W.n ? 'World 2! Find 6 new gold stars!' : 'Find the 6 gold stars! Run there or jump in a portal!', 3800); chord(523, 784); if (!O.on) { O.on = true; last = performance.now(); requestAnimationFrame(frame); } }
+const O = { back: [], next: 0, keys, step, draw, spot, get giants() { return giants; }, get golds() { return golds; }, get portals() { return portals; }, get places() { return places; }, get world() { return W.n; }, get solids() { return solids; }, addPest, use, get H() { return H; }, get V() { return V; }, get pests() { return pests; }, get players() { return players; },
   jump: (n = 0) => act(n, jump), slam: (n = 0) => act(n, slam), power: (n = 0) => act(n, power),
-  snapshot: () => ({ hearts: G.hearts, stars: G.stars, squished: G.squished, got: golds.filter(o => o.got).map(o => o.i) }),
-  start(d) { letGo(); O.back = []; G.open = true; reset(d); show('play'); document.activeElement?.blur(); banner('Find the 6 gold stars! Run there or jump in a portal!', 3800); chord(523, 784); if (!O.on) { O.on = true; last = performance.now(); requestAnimationFrame(frame); } },
-  stop() { G.open = false; letGo(); } };
+  snapshot: () => ({ world: W.n, hearts: G.hearts, stars: G.stars, squished: G.squished, got: golds.filter(o => o.got).map(o => o.i) }),
+  start,
+  stop() { G.open = false; letGo(); setLock(false); }, get lock() { return lock; } };
 return O;
 };
