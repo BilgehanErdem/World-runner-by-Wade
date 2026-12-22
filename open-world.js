@@ -180,7 +180,8 @@ function enter(n) {                          // go to World 1 (n = 0) or World 2
   }
   W = made[n]; ({ root, places, solids, portals, giants, golds } = W); root.visible = true; G.land = n;
 }
-function addPest(i, x, z, from) { const g = group(scene), b = group(g), [c, f] = W.pest[i](b), p = { i, g, b, L: legs(b, c, f, .24, .5, .12), x, z, y: land(x, z), hx: x, hz: z, a: rnd() * TAU, flat: 0, extra: !!from, shade: shade(.7) }; if (from) { p.fly = 0; p.from = from; } pests.push(p); return p; }
+let pestNo = 0;                              // a place can have a few kinds of little monster: they take turns
+function addPest(i, x, z, from) { const g = group(scene), b = group(g), kinds = [].concat(W.pest[i]), [c, f] = kinds[pestNo++ % kinds.length](b), p = { i, g, b, L: legs(b, c, f, .24, .5, .12), x, z, y: land(x, z), hx: x, hz: z, a: rnd() * TAU, flat: 0, extra: !!from, shade: shade(.7) }; if (from) { p.fly = 0; p.from = from; } pests.push(p); return p; }
 const drop = p => { scene.remove(p.g, p.shade); p.shade.geometry.dispose(); p.shade.material.dispose(); };
 const puff = (x, y, z, n, cols, v = 6) => { for (let i = 0; i < (calm ? Math.min(n, 5) : n) && bits.length < 140; i++) bits.push({ x, y, z, vx: (Math.random() - .5) * v * 2, vy: Math.random() * v * 1.3, vz: (Math.random() - .5) * v * 2, l: .5 + Math.random() * .4, c: col(cols[i % cols.length]) }); };
 const powered = k => G.pow > 0 && G.hero == k, tough = () => powered(1) || powered(3) || powered(4), tuff = p => p.army || places[p.i].spiky;   // slams do not work on armies or spikes
@@ -264,7 +265,7 @@ function step(dt) {
     if (m.gone) { m.back -= dt; if (!places[m.i].one && m.back <= 0 && players.every(p => near(m.home, p.H) > 50)) Object.assign(m, { gone: false, x: m.home.x, z: m.home.z, dizzy: 0, spit: 3 }); continue; } m.dizzy -= dt; m.spit -= dt; const c = closest(m); use(c.n); const d = near(m, H), hunt = me.zone == m.i && d < 75 && !ended && !leave && G.safe < 1.2, tx = hunt ? H.x : m.home.x, tz = hunt ? H.z : m.home.z, q = Math.hypot(tx - m.x, tz - m.z); m.go = m.dizzy <= 0 && q > 2;
     if (m.go) { m.a = turn(m.a, Math.atan2(tx - m.x, tz - m.z), Math.min(1, dt * 4)); const v = GIANT_SPEED * (hunt ? 1 : .6); m.x += Math.sin(m.a) * v * dt; m.z += Math.cos(m.a) * v * dt; push(m, 3, true); }
     if (hunt && m.dizzy <= 0 && m.spit <= 0 && d > 11 && !pests.some(p => p.army && p.i == m.i)) {   // an army jumps out and runs after you, faster than you
-      m.spit = 11; const n = G.gold > 2 || W.n ? 3 : 2, a = Math.atan2(H.x - m.x, H.z - m.z); for (let i = 0; i < n; i++) { const w = (i - (n - 1) / 2) * 2.4, p = addPest(m.i, m.x + Math.sin(a) * 7 + Math.cos(a) * w, m.z + Math.cos(a) * 7 - Math.sin(a) * w, { x: m.x, y: land(m.x, m.z) + 6, z: m.z }); Object.assign(p, { army: true, life: 8, a }); }
+      m.spit = 11; const n = Math.max(G.gold > 2 || W.n ? 3 : 2, [].concat(W.pest[m.i]).length), a = Math.atan2(H.x - m.x, H.z - m.z); for (let i = 0; i < n; i++) { const w = (i - (n - 1) / 2) * 2.4, p = addPest(m.i, m.x + Math.sin(a) * 7 + Math.cos(a) * w, m.z + Math.cos(a) * 7 - Math.sin(a) * w, { x: m.x, y: land(m.x, m.z) + 6, z: m.z }); Object.assign(p, { army: true, life: 8, a }); }
       beep(130, .35, 'sawtooth', .07, 420); banner('An army is behind you! Use your power!', 1800);
     }
     eachP(() => { if (m.gone) return; const d = near(m, H); if (powerHits(m, true)) beatGiant(m); if (!m.gone && d < 4.8 && H.y < land(m.x, m.z) + 8) { if (tough()) beatGiant(m); else if (m.dizzy <= 0 && G.safe <= 0) { hurt(m.x, m.z, places[m.i].who); m.dizzy = 2; } } });
